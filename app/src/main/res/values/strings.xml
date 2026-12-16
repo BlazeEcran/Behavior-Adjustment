@@ -1,3 +1,4 @@
 <resources>
     <string name="app_name">Behavior Adjustment</string>
+    <string name="accessibility_description">Behavior Adjustment watches which app you open, only to block the apps you chose. It reads no text and sends nothing anywhere.</string>
 </resources>
