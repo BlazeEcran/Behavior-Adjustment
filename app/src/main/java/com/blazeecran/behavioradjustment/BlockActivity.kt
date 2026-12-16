@@ -17,7 +17,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -58,34 +57,40 @@ class BlockActivity : ComponentActivity(), SensorEventListener {
                 }
             }
 
-            Column(
-                Modifier.fillMaxSize().background(Color(0xFF111111)).padding(32.dp),
-                verticalArrangement = Arrangement.Center,
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Text("🚫", fontSize = 72.sp)
-                Spacer(Modifier.height(16.dp))
-                Text("MOVE YOUR ASS", color = Color.White, fontSize = 36.sp,
-                    fontWeight = FontWeight.Black, textAlign = TextAlign.Center)
-                Spacer(Modifier.height(8.dp))
-                Text("This app is locked. Earn your time.",
-                    color = Color(0xFFBBBBBB), textAlign = TextAlign.Center)
-                Spacer(Modifier.height(32.dp))
-
-                if (secondsLeft < 0) {
-                    Button(onClick = { secondsLeft = WAIT_SECONDS }) {
-                        Text("📵 Put the phone down $WAIT_SECONDS s → $UNLOCK_MINUTES min")
+            BATheme {
+                Box(Modifier.fillMaxSize().background(Plum).padding(20.dp)) {
+                    Column(
+                        Modifier.fillMaxSize().ornateFrame().padding(28.dp),
+                        verticalArrangement = Arrangement.Center,
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Heading("The Invitation")
+                        Ornament()
+                        Spacer(Modifier.height(16.dp))
+                        Text(
+                            "DEAR GUEST: THIS APP IS SEALED.\nAN ORDEAL AWAITS YOU.\n" +
+                                    "PUT YOUR PHONE DOWN AND DO NOT TOUCH IT.\n" +
+                                    "ENDURE IT, AND THE SEAL LIFTS FOR $UNLOCK_MINUTES MINUTES.",
+                            color = Lilac, textAlign = TextAlign.Center, lineHeight = 24.sp,
+                        )
+                        Spacer(Modifier.height(32.dp))
+                        if (secondsLeft < 0) {
+                            AccentButton("Accept the ordeal (${WAIT_SECONDS}s)") { secondsLeft = WAIT_SECONDS }
+                        } else {
+                            GlowTitle("$secondsLeft", 72.sp)
+                            Spacer(Modifier.height(8.dp))
+                            Text(
+                                if (lyingFlat) "GOOD. STAY STILL." else "PUT IT DOWN.",
+                                fontFamily = Caps, letterSpacing = 2.sp,
+                                color = if (lyingFlat) Coral else Color(0xFFFF3B6B),
+                            )
+                        }
+                        Spacer(Modifier.height(16.dp))
+                        TextButton(onClick = { goHome() }) {
+                            Text("LEAVE", fontFamily = Caps, color = CoralDim, letterSpacing = 2.sp)
+                        }
                     }
-                } else {
-                    Text("⏳ $secondsLeft", color = Color.White, fontSize = 64.sp,
-                        fontWeight = FontWeight.Black)
-                    Text(
-                        if (lyingFlat) "Good. Don't touch it." else "⚠️ Put your phone down flat!",
-                        color = if (lyingFlat) Color(0xFFBBBBBB) else Color(0xFFFF5555),
-                    )
                 }
-                Spacer(Modifier.height(12.dp))
-                OutlinedButton(onClick = { goHome() }) { Text("Leave", color = Color.White) }
             }
         }
     }
