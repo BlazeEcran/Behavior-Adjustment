@@ -2,7 +2,6 @@ package com.blazeecran.behavioradjustment
 
 import android.content.ComponentName
 import android.content.Intent
-import android.content.pm.ApplicationInfo
 import android.os.Bundle
 import android.provider.Settings
 import androidx.activity.ComponentActivity
@@ -19,7 +18,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-data class AppItem(val pkg: String, val label: String, val isGame: Boolean)
+data class AppItem(val pkg: String, val label: String, val cat: Cat)
 
 class MainActivity : ComponentActivity() {
     private var serviceOn by mutableStateOf(false)
@@ -30,8 +29,10 @@ class MainActivity : ComponentActivity() {
         setContent {
             MaterialTheme {
                 Surface(Modifier.fillMaxSize()) {
+                    val ctx = this@MainActivity
                     val apps = remember { loadApps() }
-                    var blocked by remember { mutableStateOf(Prefs.blocked(this@MainActivity)) }
+                    var blocked by remember { mutableStateOf(Prefs.blocked(ctx)) }
+                    var cats by remember { mutableStateOf(Prefs.blockedCats(ctx)) }
 
                     Column(Modifier.padding(16.dp)) {
                         Text("Behavior Adjustment", fontSize = 28.sp, fontWeight = FontWeight.Bold)
@@ -40,21 +41,48 @@ class MainActivity : ComponentActivity() {
                         if (!serviceOn) Button(onClick = {
                             startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
                         }) { Text("Turn on the blocker") }
-                        Spacer(Modifier.height(16.dp))
-                        Text("Block these (${blocked.size})", fontWeight = FontWeight.Bold)
 
+                        Spacer(Modifier.height(16.dp))
+                        Text("Block whole categories", fontWeight = FontWeight.Bold)
+                        listOf(Cat.SOCIAL, Cat.GAME, Cat.VIDEO).forEach { cat ->
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                Text("${cat.label} (${apps.count { it.cat == cat }})", Modifier.weight(1f))
+                                Switch(
+                                    checked = cat.name in cats,
+                                    onCheckedChange = { Prefs.setCat(ctx, cat, it); cats = Prefs.blockedCats(ctx) },
+                                )
+                            }
+                        }
+
+                        Spacer(Modifier.height(8.dp))
                         LazyColumn(Modifier.weight(1f)) {
-                            items(apps, key = { it.pkg }) { app ->
-                                val toggle = {
-                                    Prefs.setBlocked(this@MainActivity, app.pkg, app.pkg !in blocked)
-                                    blocked = Prefs.blocked(this@MainActivity)
-                                }
-                                Row(
-                                    Modifier.fillMaxWidth().clickable { toggle() }.padding(vertical = 4.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Checkbox(checked = app.pkg in blocked, onCheckedChange = { toggle() })
-                                    Text((if (app.isGame) "🎮 " else "") + app.label)
+                            Cat.values().forEach { cat ->
+                                val group = apps.filter { it.cat == cat }
+                                if (group.isNotEmpty()) {
+                                    item(key = "h_${cat.name}") {
+                                        Text(cat.label, fontWeight = FontWeight.Bold,
+                                            modifier = Modifier.padding(top = 12.dp))
+                                    }
+                                    items(group, key = { it.pkg }) { app ->
+                                        val byCat = cat.name in cats
+                                        val toggle = {
+                                            if (!byCat) {
+                                                Prefs.setBlocked(ctx, app.pkg, app.pkg !in blocked)
+                                                blocked = Prefs.blocked(ctx)
+                                            }
+                                        }
+                                        Row(
+                                            Modifier.fillMaxWidth().clickable { toggle() }.padding(vertical = 2.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Checkbox(
+                                                checked = byCat || app.pkg in blocked,
+                                                enabled = !byCat,
+                                                onCheckedChange = { toggle() },
+                                            )
+                                            Text(app.label)
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -72,7 +100,7 @@ class MainActivity : ComponentActivity() {
             .filter { it.packageName != packageName && it.packageName !in neverBlock }
             .map {
                 AppItem(it.packageName, packageManager.getApplicationLabel(it).toString(),
-                    it.category == ApplicationInfo.CATEGORY_GAME)
+                    Categories.of(this, it.packageName))
             }
             .sortedBy { it.label.lowercase() }
     }
