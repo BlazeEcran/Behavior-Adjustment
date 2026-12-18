@@ -30,7 +30,7 @@ class BlockerService : AccessibilityService() {
 
     private fun check(pkg: String) {
         if (pkg == packageName) return
-            if (Prefs.isBlocked(this, pkg) && !Prefs.isUnlocked(this, pkg)) {
+        if (Prefs.shouldSeal(this, pkg)) {
             startActivity(Intent(this, BlockActivity::class.java).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
                 putExtra(BlockActivity.EXTRA_PACKAGE, pkg)

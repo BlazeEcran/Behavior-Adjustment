@@ -45,14 +45,20 @@ class BlockActivity : ComponentActivity(), SensorEventListener {
         })
 
         setContent {
+            val ctx = this@BlockActivity
             var secondsLeft by remember { mutableIntStateOf(-1) } // -1 = not started
+            var focusLeft by remember { mutableLongStateOf(Prefs.focusLeftMs(ctx)) }
+
+            LaunchedEffect(Unit) {
+                while (true) { focusLeft = Prefs.focusLeftMs(ctx); delay(1000) }
+            }
 
             LaunchedEffect(secondsLeft, lyingFlat) {
                 if (secondsLeft > 0 && lyingFlat) {
                     delay(1000)
                     secondsLeft--
                 } else if (secondsLeft == 0) {
-                    Prefs.unlock(this@BlockActivity, blocked, UNLOCK_MINUTES)
+                    Prefs.unlock(ctx, blocked, UNLOCK_MINUTES)
                     openBlocked()
                 }
             }
@@ -64,26 +70,38 @@ class BlockActivity : ComponentActivity(), SensorEventListener {
                         verticalArrangement = Arrangement.Center,
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
-                        Heading("The Invitation")
-                        Ornament()
-                        Spacer(Modifier.height(16.dp))
-                        Text(
-                            "DEAR GUEST: THIS APP IS SEALED.\nAN ORDEAL AWAITS YOU.\n" +
-                                    "PUT YOUR PHONE DOWN AND DO NOT TOUCH IT.\n" +
-                                    "ENDURE IT, AND THE SEAL LIFTS FOR $UNLOCK_MINUTES MINUTES.",
-                            color = Lilac, textAlign = TextAlign.Center, lineHeight = 24.sp,
-                        )
-                        Spacer(Modifier.height(32.dp))
-                        if (secondsLeft < 0) {
-                            AccentButton("Accept the ordeal (${WAIT_SECONDS}s)") { secondsLeft = WAIT_SECONDS }
-                        } else {
-                            GlowTitle("$secondsLeft", 72.sp)
-                            Spacer(Modifier.height(8.dp))
+                        if (focusLeft > 0) {
+                            Heading("Focus Mode")
+                            Ornament()
+                            Spacer(Modifier.height(16.dp))
                             Text(
-                                if (lyingFlat) "GOOD. STAY STILL." else "PUT IT DOWN.",
-                                fontFamily = Caps, letterSpacing = 2.sp,
-                                color = if (lyingFlat) Coral else Color(0xFFFF3B6B),
+                                "YOU SWORE AN OATH.\nNO ORDEAL CAN LIFT THIS SEAL.\nRETURN WHEN THE TIME IS SERVED.",
+                                color = Lilac, textAlign = TextAlign.Center, lineHeight = 24.sp,
                             )
+                            Spacer(Modifier.height(32.dp))
+                            GlowTitle(mmss(focusLeft), 56.sp)
+                        } else {
+                            Heading("The Invitation")
+                            Ornament()
+                            Spacer(Modifier.height(16.dp))
+                            Text(
+                                "DEAR GUEST: THIS APP IS SEALED.\nAN ORDEAL AWAITS YOU.\n" +
+                                        "PUT YOUR PHONE DOWN AND DO NOT TOUCH IT.\n" +
+                                        "ENDURE IT, AND THE SEAL LIFTS FOR $UNLOCK_MINUTES MINUTES.",
+                                color = Lilac, textAlign = TextAlign.Center, lineHeight = 24.sp,
+                            )
+                            Spacer(Modifier.height(32.dp))
+                            if (secondsLeft < 0) {
+                                AccentButton("Accept the ordeal (${WAIT_SECONDS}s)") { secondsLeft = WAIT_SECONDS }
+                            } else {
+                                GlowTitle("$secondsLeft", 72.sp)
+                                Spacer(Modifier.height(8.dp))
+                                Text(
+                                    if (lyingFlat) "GOOD. STAY STILL." else "PUT IT DOWN.",
+                                    fontFamily = Caps, letterSpacing = 2.sp,
+                                    color = if (lyingFlat) Coral else Color(0xFFFF3B6B),
+                                )
+                            }
                         }
                         Spacer(Modifier.height(16.dp))
                         TextButton(onClick = { goHome() }) {
