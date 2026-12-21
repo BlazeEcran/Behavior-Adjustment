@@ -136,4 +136,7 @@ object Prefs {
         if (questOn(c)) return inWindow(c) && !questDone(c)
         return inSchedule(c) && !isUnlocked(c, pkg)
     }
+    // ── Tutorial ──
+    fun onboarded(c: Context) = sp(c).getBoolean("onboarded", false)
+    fun setOnboarded(c: Context) = sp(c).edit().putBoolean("onboarded", true).apply()
 }

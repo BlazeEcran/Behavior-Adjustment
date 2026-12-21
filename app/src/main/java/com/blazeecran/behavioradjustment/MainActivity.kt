@@ -90,6 +90,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (!Prefs.onboarded(this)) startActivity(Intent(this, OnboardingActivity::class.java))
         setContent {
             BATheme {
                 Surface(Modifier.fillMaxSize(), color = Plum) {
@@ -147,6 +148,9 @@ class MainActivity : ComponentActivity() {
                                 GlowTitle("BEHAVIOR\nADJUSTMENT")
                                 Spacer(Modifier.height(10.dp))
                                 CapsLine("LITERAL · ADULT · DAYCARE")
+                                TextButton(onClick = { startActivity(Intent(ctx, OnboardingActivity::class.java)) }) {
+                                    Text("HOW IT WORKS", color = CoralDim, fontFamily = Caps, letterSpacing = 2.sp)
+                                }
                                 Spacer(Modifier.height(20.dp))
                                 Heading(if (serviceOn) "The Warden Is Awake" else "The Warden Sleeps")
                                 Ornament()
