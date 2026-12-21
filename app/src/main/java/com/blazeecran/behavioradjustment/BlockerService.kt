@@ -5,15 +5,27 @@ import android.content.Intent
 import android.os.Handler
 import android.os.Looper
 import android.view.accessibility.AccessibilityEvent
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 
 class BlockerService : AccessibilityService() {
     private val handler = Handler(Looper.getMainLooper())
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var current: String? = null
+    private var lastQuestCheck = 0L
     private val ignored = setOf("com.android.systemui")
 
     private val tick = object : Runnable {
         override fun run() {
             current?.let { check(it) }
+            val t = System.currentTimeMillis()
+            if (t - lastQuestCheck >= 60_000) {
+                lastQuestCheck = t
+                scope.launch { Quest.backgroundCheck(this@BlockerService) }
+            }
             handler.postDelayed(this, 5_000)
         }
     }
@@ -39,5 +51,9 @@ class BlockerService : AccessibilityService() {
     }
 
     override fun onInterrupt() = Unit
-    override fun onDestroy() { handler.removeCallbacks(tick); super.onDestroy() }
+    override fun onDestroy() {
+        handler.removeCallbacks(tick)
+        scope.cancel()
+        super.onDestroy()
+    }
 }

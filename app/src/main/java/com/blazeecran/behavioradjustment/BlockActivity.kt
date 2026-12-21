@@ -28,11 +28,14 @@ class BlockActivity : ComponentActivity(), SensorEventListener {
         const val EXTRA_PACKAGE = "blocked_package"
         const val WAIT_SECONDS = 30
         const val UNLOCK_MINUTES = 10
+        const val STEP_GOAL = 500
+        const val STEP_MINUTES = 10
     }
 
     private lateinit var sensors: SensorManager
     private var lyingFlat by mutableStateOf(false)
     private var blocked = ""
+    private var scanning = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -46,11 +49,35 @@ class BlockActivity : ComponentActivity(), SensorEventListener {
 
         setContent {
             val ctx = this@BlockActivity
+            val questMode = remember { Prefs.questOn(ctx) }
             var secondsLeft by remember { mutableIntStateOf(-1) } // -1 = not started
             var focusLeft by remember { mutableLongStateOf(Prefs.focusLeftMs(ctx)) }
+            var hcReady by remember { mutableStateOf(false) }
+            var steps by remember { mutableLongStateOf(0L) }
+            var todaySteps by remember { mutableLongStateOf(0L) }
+            val todays = remember { Tasks.today(ctx) }
+            var doneIds by remember {
+                mutableStateOf(todays.filter { Tasks.isDone(ctx, it.id) }.map { it.id }.toSet())
+            }
+            var qrMsg by remember { mutableStateOf("") }
+            var stepStart by remember {
+                val s = Prefs.stepStart(ctx, blocked)
+                mutableLongStateOf(if (System.currentTimeMillis() - s > 3_600_000L) 0L else s)
+            }
+
+            LaunchedEffect(Unit) { hcReady = Health.granted(ctx) }
 
             LaunchedEffect(Unit) {
                 while (true) { focusLeft = Prefs.focusLeftMs(ctx); delay(1000) }
+            }
+
+            // Quest mode: check steps every 10 s, leave as soon as the quest is done
+            LaunchedEffect(Unit) {
+                if (questMode) while (true) {
+                    todaySteps = Quest.refreshSteps(ctx)
+                    if (!Prefs.shouldSeal(ctx, blocked)) { openBlocked(); break }
+                    delay(10_000)
+                }
             }
 
             LaunchedEffect(secondsLeft, lyingFlat) {
@@ -63,8 +90,21 @@ class BlockActivity : ComponentActivity(), SensorEventListener {
                 }
             }
 
+            LaunchedEffect(stepStart) {
+                if (stepStart > 0) while (true) {
+                    steps = Health.stepsSince(ctx, stepStart)
+                    if (steps >= STEP_GOAL && focusLeft == 0L) {
+                        Prefs.setStepStart(ctx, blocked, 0L)
+                        Prefs.unlock(ctx, blocked, STEP_MINUTES)
+                        openBlocked()
+                        break
+                    }
+                    delay(10_000)
+                }
+            }
+
             BATheme {
-                Box(Modifier.fillMaxSize().background(Plum).padding(20.dp)) {
+                Box(Modifier.fillMaxSize().background(Plum).systemBarsPadding().padding(20.dp)) {
                     Column(
                         Modifier.fillMaxSize().ornateFrame().padding(28.dp),
                         verticalArrangement = Arrangement.Center,
@@ -80,19 +120,81 @@ class BlockActivity : ComponentActivity(), SensorEventListener {
                             )
                             Spacer(Modifier.height(32.dp))
                             GlowTitle(mmss(focusLeft), 56.sp)
+                        } else if (questMode) {
+                            Heading("Daily Quest")
+                            Ornament()
+                            Spacer(Modifier.height(16.dp))
+                            Text(
+                                "THIS APP STAYS SEALED\nUNTIL TODAY'S QUEST IS DONE.",
+                                color = Lilac, textAlign = TextAlign.Center, lineHeight = 24.sp,
+                            )
+                            Spacer(Modifier.height(24.dp))
+
+                            if (Prefs.questSteps(ctx)) {
+                                val goal = Prefs.stepGoal(ctx)
+                                if (Prefs.stepsDone(ctx)) {
+                                    Text("✓ $goal STEPS", fontFamily = Caps, letterSpacing = 2.sp, color = Coral)
+                                } else {
+                                    GlowTitle("$todaySteps / $goal", 36.sp)
+                                    Text("STEPS TODAY", fontFamily = Caps, letterSpacing = 2.sp, color = Coral)
+                                    if (!hcReady) Text(
+                                        "Link your Health app in Behavior Adjustment first.",
+                                        color = CoralDim, fontSize = 12.sp, textAlign = TextAlign.Center,
+                                    )
+                                }
+                                Spacer(Modifier.height(20.dp))
+                            }
+
+                            if (todays.isNotEmpty()) {
+                                todays.forEach { t ->
+                                    val done = t.id in doneIds
+                                    Text(
+                                        (if (done) "✓  " else "○  ") + "${hhmm(t.minute)}  ${t.name}",
+                                        color = if (done) Coral else Lilac, fontFamily = Caps,
+                                    )
+                                }
+                                if (todays.any { it.id !in doneIds }) {
+                                    Spacer(Modifier.height(12.dp))
+                                    AccentButton("Scan a task code") {
+                                        scanning = true
+                                        Quest.scan(ctx) { code ->
+                                            scanning = false
+                                            val t = todays.firstOrNull { it.code == code && it.id !in doneIds }
+                                            when {
+                                                code == null -> qrMsg = ""
+                                                t != null -> {
+                                                    Quest.completeTask(ctx, t)
+                                                    doneIds = doneIds + t.id
+                                                    qrMsg = ""
+                                                    if (!Prefs.shouldSeal(ctx, blocked)) openBlocked()
+                                                }
+                                                else -> qrMsg = "WRONG CODE. NICE TRY."
+                                            }
+                                        }
+                                    }
+                                }
+                                if (qrMsg.isNotEmpty()) Text(qrMsg, color = Color(0xFFFF3B6B), fontFamily = Caps)
+                                Spacer(Modifier.height(20.dp))
+                            }
+
+                            Text(
+                                "SAFETY: FREE AT ${hhmm(Prefs.winEnd(ctx))} WHATEVER HAPPENS.",
+                                color = CoralDim, fontSize = 12.sp, fontFamily = Caps, textAlign = TextAlign.Center,
+                            )
                         } else {
                             Heading("The Invitation")
                             Ornament()
                             Spacer(Modifier.height(16.dp))
                             Text(
-                                "DEAR GUEST: THIS APP IS SEALED.\nAN ORDEAL AWAITS YOU.\n" +
-                                        "PUT YOUR PHONE DOWN AND DO NOT TOUCH IT.\n" +
-                                        "ENDURE IT, AND THE SEAL LIFTS FOR $UNLOCK_MINUTES MINUTES.",
+                                "DEAR GUEST: THIS APP IS SEALED.\nCHOOSE YOUR ORDEAL.",
                                 color = Lilac, textAlign = TextAlign.Center, lineHeight = 24.sp,
                             )
-                            Spacer(Modifier.height(32.dp))
+                            Spacer(Modifier.height(28.dp))
+
                             if (secondsLeft < 0) {
-                                AccentButton("Accept the ordeal (${WAIT_SECONDS}s)") { secondsLeft = WAIT_SECONDS }
+                                AccentButton("Phone down ${WAIT_SECONDS}s → $UNLOCK_MINUTES min") {
+                                    secondsLeft = WAIT_SECONDS
+                                }
                             } else {
                                 GlowTitle("$secondsLeft", 72.sp)
                                 Spacer(Modifier.height(8.dp))
@@ -101,6 +203,23 @@ class BlockActivity : ComponentActivity(), SensorEventListener {
                                     fontFamily = Caps, letterSpacing = 2.sp,
                                     color = if (lyingFlat) Coral else Color(0xFFFF3B6B),
                                 )
+                            }
+
+                            if (hcReady && secondsLeft < 0) {
+                                Spacer(Modifier.height(16.dp))
+                                if (stepStart == 0L) {
+                                    AccentButton("Walk $STEP_GOAL steps → $STEP_MINUTES min") {
+                                        val t = System.currentTimeMillis()
+                                        Prefs.setStepStart(ctx, blocked, t)
+                                        stepStart = t
+                                    }
+                                } else {
+                                    GlowTitle("$steps / $STEP_GOAL", 40.sp)
+                                    Spacer(Modifier.height(6.dp))
+                                    Text("STEPS. KEEP MOVING.", fontFamily = Caps, letterSpacing = 2.sp, color = Coral)
+                                    Text("Steps can take a minute to show up.",
+                                        color = CoralDim, fontSize = 12.sp, textAlign = TextAlign.Center)
+                                }
                             }
                         }
                         Spacer(Modifier.height(16.dp))
@@ -122,8 +241,11 @@ class BlockActivity : ComponentActivity(), SensorEventListener {
 
     override fun onPause() { sensors.unregisterListener(this); super.onPause() }
 
-    // Leaving the wall = countdown lost, start again next time
-    override fun onStop() { super.onStop(); if (!isChangingConfigurations) finish() }
+    // Leaving the wall = countdown lost (but not while the scanner is open)
+    override fun onStop() {
+        super.onStop()
+        if (!isChangingConfigurations && !scanning) finish()
+    }
 
     override fun onSensorChanged(e: SensorEvent) {
         val (x, y, z) = Triple(e.values[0], e.values[1], e.values[2])

@@ -1,11 +1,19 @@
 package com.blazeecran.behavioradjustment
 
 import android.content.Context
+import java.text.SimpleDateFormat
 import java.util.Calendar
+import java.util.Date
+import java.util.Locale
 
 object Prefs {
     private fun sp(c: Context) = c.getSharedPreferences("ba_prefs", Context.MODE_PRIVATE)
     private fun now() = System.currentTimeMillis()
+    private fun today(): String = SimpleDateFormat("yyyyMMdd", Locale.US).format(Date())
+    private fun minutesNow(): Int {
+        val cal = Calendar.getInstance()
+        return cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE)
+    }
 
     // ── Blocklist ──
     fun blocked(c: Context): Set<String> =
@@ -35,6 +43,11 @@ object Prefs {
     fun unlock(c: Context, pkg: String, minutes: Int) {
         sp(c).edit().putLong("until_$pkg", now() + minutes * 60_000L).apply()
     }
+
+    // ── Step ordeal (non-quest mode) ──
+    fun stepStart(c: Context, pkg: String) = sp(c).getLong("steps_start_$pkg", 0L)
+    fun setStepStart(c: Context, pkg: String, ms: Long) =
+        sp(c).edit().putLong("steps_start_$pkg", ms).apply()
 
     // ── Focus timer ──
     fun focusLeftMs(c: Context) = (sp(c).getLong("focus_until", 0L) - now()).coerceAtLeast(0L)
@@ -66,17 +79,61 @@ object Prefs {
     fun inSchedule(c: Context): Boolean {
         if (!scheduleOn(c)) return true
         val cal = Calendar.getInstance()
-        val m = cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE)
+        val m = minutesNow()
         val today = cal.get(Calendar.DAY_OF_WEEK)
         val yesterday = if (today == Calendar.SUNDAY) Calendar.SATURDAY else today - 1
         val s = startMin(c)
         val e = endMin(c)
         val d = days(c)
         return if (s <= e) today in d && m >= s && m < e
-        else (m >= s && today in d) || (m < e && yesterday in d) // overnight, e.g. 23:00–07:00
+        else (m >= s && today in d) || (m < e && yesterday in d)
     }
 
+    // ── Daily quest ──
+    fun questOn(c: Context) = sp(c).getBoolean("q_on", false)
+    fun setQuestOn(c: Context, on: Boolean) = sp(c).edit().putBoolean("q_on", on).apply()
+
+    fun winStart(c: Context) = sp(c).getInt("q_start", 8 * 60)
+    fun winEnd(c: Context) = sp(c).getInt("q_end", 20 * 60)
+    fun setWindow(c: Context, start: Int, end: Int) =
+        sp(c).edit().putInt("q_start", start).putInt("q_end", end).apply()
+
+    fun inWindow(c: Context): Boolean {
+        val m = minutesNow()
+        val s = winStart(c)
+        val e = winEnd(c)
+        return if (s <= e) m >= s && m < e else m >= s || m < e
+    }
+
+    fun questSteps(c: Context) = sp(c).getBoolean("q_steps_on", true)
+    fun setQuestSteps(c: Context, on: Boolean) = sp(c).edit().putBoolean("q_steps_on", on).apply()
+
+    fun stepGoal(c: Context) = sp(c).getInt("q_goal", 3000)
+    fun setStepGoal(c: Context, n: Int) = sp(c).edit().putInt("q_goal", n).apply()
+
+    fun stepsDone(c: Context) = sp(c).getString("q_steps_done", "") == today()
+    fun markStepsDone(c: Context) = sp(c).edit().putString("q_steps_done", today()).apply()
+
+    fun qrCode(c: Context): String? = sp(c).getString("q_qr", null)
+    fun setQrCode(c: Context, code: String?) = sp(c).edit().putString("q_qr", code).apply()
+
+    fun qrDone(c: Context) = sp(c).getString("q_qr_done", "") == today()
+    fun markQrDone(c: Context) = sp(c).edit().putString("q_qr_done", today()).apply()
+
+    fun questDone(c: Context) =
+        (!questSteps(c) || stepsDone(c)) && Tasks.allDoneToday(c)
+
+    // ── Settings oath ──
+    fun settingsLockLeftMs(c: Context) =
+        (sp(c).getLong("settings_lock_until", 0L) - now()).coerceAtLeast(0L)
+    fun isSettingsLocked(c: Context) = settingsLockLeftMs(c) > 0
+    fun lockSettings(c: Context, hours: Int) =
+        sp(c).edit().putLong("settings_lock_until", now() + hours * 3_600_000L).apply()
     // ── The one rule the blocker follows ──
-    fun shouldSeal(c: Context, pkg: String) =
-        isBlocked(c, pkg) && (isFocus(c) || (inSchedule(c) && !isUnlocked(c, pkg)))
+    fun shouldSeal(c: Context, pkg: String): Boolean {
+        if (!isBlocked(c, pkg)) return false
+        if (isFocus(c)) return true
+        if (questOn(c)) return inWindow(c) && !questDone(c)
+        return inSchedule(c) && !isUnlocked(c, pkg)
+    }
 }
