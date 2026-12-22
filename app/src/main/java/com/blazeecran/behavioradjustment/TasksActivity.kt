@@ -24,6 +24,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import java.util.Calendar
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 
 private val weekDays = listOf(
     Calendar.MONDAY to "MON", Calendar.TUESDAY to "TUE", Calendar.WEDNESDAY to "WED",
@@ -173,6 +177,17 @@ class TasksActivity : ComponentActivity() {
                 var day by remember { mutableIntStateOf(today) }
                 var editing by remember { mutableStateOf<Task?>(null) }
                 var qrFor by remember { mutableStateOf<Task?>(null) }
+                var printing by remember { mutableStateOf(false) }
+                var picked by remember { mutableStateOf(tasks.map { it.id }.toSet()) }
+                val pdfLauncher = rememberLauncherForActivityResult(
+                    ActivityResultContracts.CreateDocument("application/pdf")
+                ) { uri ->
+                    if (uri != null) {
+                        val ok = QrSheet.write(ctx, tasks.filter { it.id in picked }, uri)
+                        Toast.makeText(ctx, if (ok) "QR sheet saved. Print it!" else "Couldn't make the PDF",
+                            Toast.LENGTH_LONG).show()
+                    }
+                }
 
                 val scanTask: (Task) -> Unit = { t ->
                     Quest.scan(ctx) { code ->
@@ -250,6 +265,12 @@ class TasksActivity : ComponentActivity() {
                                 AccentButton("+ New task") {
                                     editing = Task(Tasks.newId(), "", Tasks.newCode(), 8 * 60, everyDay)
                                 }
+                                if (tasks.isNotEmpty()) {
+                                    Spacer(Modifier.height(8.dp))
+                                    AccentButton("🖨 Print QR sheet") {
+                                        picked = tasks.map { it.id }.toSet(); printing = true
+                                    }
+                                }
                                 TextButton(onClick = { finish() }) {
                                     Text("BACK", color = CoralDim, fontFamily = Caps)
                                 }
@@ -271,6 +292,36 @@ class TasksActivity : ComponentActivity() {
                     )
                 }
                 qrFor?.let { QrDialog(it) { qrFor = null } }
+                if (printing) Dialog(onDismissRequest = { printing = false }) {
+                    Column(
+                        Modifier.fillMaxWidth().background(Plum).ornateFrame().padding(20.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Heading("QR Sheet")
+                        Ornament()
+                        Spacer(Modifier.height(8.dp))
+                        Text("Tick the codes to print. 12 per A4 page, cut along the lines.",
+                            color = Lilac, fontSize = 13.sp, textAlign = TextAlign.Center)
+                        Spacer(Modifier.height(8.dp))
+                        Column(Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState())) {
+                            tasks.forEach { t ->
+                                val toggle = { picked = if (t.id in picked) picked - t.id else picked + t.id }
+                                Row(
+                                    Modifier.fillMaxWidth().clickable { toggle() },
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Checkbox(checked = t.id in picked, onCheckedChange = { toggle() })
+                                    Text(t.name, color = Lilac)
+                                }
+                            }
+                        }
+                        Spacer(Modifier.height(12.dp))
+                        AccentButton("Make PDF (${picked.size})") {
+                            if (picked.isNotEmpty()) { printing = false; pdfLauncher.launch("BehaviorAdjustment-QR.pdf") }
+                        }
+                        TextButton(onClick = { printing = false }) { Text("CANCEL", color = CoralDim, fontFamily = Caps) }
+                    }
+                }
             }
         }
     }
